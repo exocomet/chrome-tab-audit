@@ -11,6 +11,22 @@ function formatTimeAgo(ms) {
   return `${hours}h ${minutes % 60}m ago`;
 }
 
+// Extracts a clean, readable domain string or handles local browser tabs
+function getDisplayDomain(urlString) {
+  if (!urlString) return "";
+  try {
+    const url = new URL(urlString);
+    // Handle internal browser system frameworks
+    if (url.protocol === 'chrome:') return 'chrome://';
+    if (url.protocol === 'edge:') return 'edge://';
+    
+    // Strip standard "www." out to save horizontal layout width
+    return url.hostname.replace(/^www\./, '');
+  } catch (e) {
+    return "";
+  }
+}
+
 async function renderTabs() {
   const listBody = document.getElementById('list-body');
   if (!listBody) return;
@@ -18,18 +34,19 @@ async function renderTabs() {
   const data = await chrome.storage.local.get("tabTimestamps");
   const timestamps = data.tabTimestamps || {};
   
-  // Pull current open tabs natively from the Stable API
+  // Pull current open tabs
   const tabs = await chrome.tabs.query({});
 
-  // 1. Map tabs checking the built-in tab.discarded parameter
+  // 1. Map tabs (preserving your preferred multi-window active selection logic)
   const mappedTabs = tabs.map(tab => ({
     id: tab.id,
     windowId: tab.windowId,
     title: tab.title || "New Tab",
     url: tab.url || "",
-    active: tab.active,
+    displayDomain: getDisplayDomain(tab.url), // Extracted subdomain indicator
+    active: tab.active, 
     lastActive: tab.active ? Date.now() : (timestamps[tab.id] || 0),
-    isAsleep: tab.discarded, // TRUE if Chrome has frozen this tab out of RAM
+    isAsleep: tab.discarded,
     isDuplicate: false
   }));
 
@@ -50,26 +67,28 @@ async function renderTabs() {
     }
   });
 
-  // 3. Global sort: Prioritize items that are Duplicates AND Awake first!
+  // 3. Global sort: Prioritize items that are Duplicates AND Awake first
   mappedTabs.sort((a, b) => {
     if (a.isDuplicate !== b.isDuplicate) {
       return b.isDuplicate - a.isDuplicate;
     }
-    // If both are duplicates, push the Awake ones above the Sleeping ones
     if (a.isAsleep !== b.isAsleep) {
       return a.isAsleep - b.isAsleep; 
     }
-    return a.lastActive - b.lastActive;
+    return b.lastActive - a.lastActive;
   });
 
-  // 4. Render out the rows with Status Badges
+  // 4. Render rows containing our secondary text-stack container
   listBody.innerHTML = mappedTabs.map(tab => `
     <tr id="row-${tab.id}" class="${tab.active ? 'active-row' : ''}">
       <td>
         <div class="title-container">
-          <a href="#" class="tab-link" data-tab-id="${tab.id}" data-window-id="${tab.windowId}">
-            <span class="title-cell" title="${tab.title}">${tab.title}</span>
-          </a>
+          <div class="text-stack">
+            <a href="#" class="tab-link" data-tab-id="${tab.id}" data-window-id="${tab.windowId}">
+              <span class="title-cell" title="${tab.title}">${tab.title}</span>
+            </a>
+            ${tab.displayDomain ? `<span class="domain-cell">${tab.displayDomain}</span>` : ''}
+          </div>
           ${tab.isDuplicate ? '<span class="badge-duplicate">Duplicate</span>' : ''}
         </div>
       </td>
@@ -89,7 +108,6 @@ async function renderTabs() {
 
   // --- INTERACTION HANDLERS ---
 
-  // Row link navigation clicks
   const links = document.querySelectorAll('.tab-link');
   links.forEach(link => {
     link.addEventListener('click', async (e) => {
@@ -102,7 +120,6 @@ async function renderTabs() {
     });
   });
 
-  // Close button actions
   const closeButtons = document.querySelectorAll('.close-btn');
   closeButtons.forEach(button => {
     button.addEventListener('click', async (e) => {
