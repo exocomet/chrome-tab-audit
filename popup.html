@@ -25,10 +25,10 @@
     th, td { padding: 10px; text-align: left; font-size: 13px; border-bottom: 1px solid #eee; vertical-align: middle; }
     th { background: #f1f1f1; color: #555; font-weight: 600; }
     
-    /* 3-Column Lock Boundaries */
-    .col-title { width: 65%; }
-    .col-time { width: 25%; text-align: right; }
-    .col-action { width: 10%; text-align: center; }
+    /* Tightened Column Boundary Rules */
+    .col-title { width: auto; }             /* Title takes up all remaining available space */
+    .col-time { width: 110px; text-align: right; } /* Fixed width just wide enough for timestamps */
+    .col-action { width: 35px; text-align: center; } /* Ultra-tight fixed width for the close button */
 
     .title-container { display: flex; align-items: center; gap: 8px; width: 100%; overflow: hidden; }
     .tab-link { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-grow: 1; }
@@ -39,7 +39,7 @@
     .active-row { background-color: #e8f0fe; color: #1a73e8; }
     .badge-duplicate { background-color: #fce8e6; color: #c5221f; font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 4px; text-transform: uppercase; flex-shrink: 0; }
     
-    /* Standalone Close Button Design */
+    /* Tightened Action Button padding */
     .close-btn {
       background: none;
       border: none;
@@ -47,7 +47,7 @@
       font-size: 18px;
       font-weight: bold;
       cursor: pointer;
-      padding: 2px 8px;
+      padding: 2px 6px; /* Reduced side padding to fit snug column walls */
       border-radius: 4px;
       line-height: 1;
       display: inline-block;
@@ -57,7 +57,8 @@
       background-color: #fee8e6;
       color: #ea4335;
     }
-    .action-cell { text-align: center; padding: 6px 10px; }
+    /* Minimized padding inside the cell itself */
+    .action-cell { text-align: center; padding: 6px 2px; }
   </style>
 </head>
 <body>
