@@ -15,17 +15,13 @@ async function renderTabs() {
   const listBody = document.getElementById('list-body');
   if (!listBody) return;
   
-  // Pull timestamps directly from local storage
   const data = await chrome.storage.local.get("tabTimestamps");
   const timestamps = data.tabTimestamps || {};
-
-  // Pull current open tabs
   const tabs = await chrome.tabs.query({});
 
-  // 1. Map tabs with basic info, including windowId
   const mappedTabs = tabs.map(tab => ({
     id: tab.id,
-    windowId: tab.windowId, // Kept to track across multiple windows
+    windowId: tab.windowId,
     title: tab.title || "New Tab",
     url: tab.url || "",
     active: tab.active,
@@ -33,7 +29,7 @@ async function renderTabs() {
     isDuplicate: false
   }));
 
-  // 2. Track URL occurrences to catch duplicates
+  // Track URL occurrences to catch duplicates
   const urlGroups = {};
   mappedTabs.forEach(tab => {
     if (!tab.url) return;
@@ -50,7 +46,7 @@ async function renderTabs() {
     }
   });
 
-  // 3. Global sort: Duplicates first, then oldest active items
+  // Global sort: Duplicates first, then oldest active items
   mappedTabs.sort((a, b) => {
     if (a.isDuplicate !== b.isDuplicate) {
       return b.isDuplicate - a.isDuplicate;
@@ -58,41 +54,64 @@ async function renderTabs() {
     return a.lastActive - b.lastActive;
   });
 
-  // 4. Render out rows with explicit datasets for click parsing
+  // Render out rows with Title, Timestamp, and Close Action structure
   listBody.innerHTML = mappedTabs.map(tab => `
-    <tr class="${tab.active ? 'active-row' : ''}">
+    <tr id="row-${tab.id}" class="${tab.active ? 'active-row' : ''}">
       <td>
         <div class="title-container">
-          <a href="#" class="tab-link" data-tab-id="${tab.id}" data-window-id="${tab.windowId}" title="Click to switch to this tab">
-            <span class="title-cell">${tab.title}</span>
+          <a href="#" class="tab-link" data-tab-id="${tab.id}" data-window-id="${tab.windowId}">
+            <span class="title-cell" title="${tab.title}">${tab.title}</span>
           </a>
           ${tab.isDuplicate ? '<span class="badge-duplicate">Duplicate</span>' : ''}
         </div>
       </td>
       <td class="time-cell">${tab.active ? 'Viewing Now' : formatTimeAgo(tab.lastActive)}</td>
+      <td class="action-cell">
+        <button class="close-btn" data-tab-id="${tab.id}" title="Close Tab">&times;</button>
+      </td>
     </tr>
   `).join('');
 
-  // 5. Setup event click handlers on our new links
+  // --- INTERACTION EVENT LISTENERS ---
+
+  // Handler 1: Row link clicks to hop between tabs/windows
   const links = document.querySelectorAll('.tab-link');
   links.forEach(link => {
     link.addEventListener('click', async (e) => {
-      e.preventDefault(); // Stop page jumping behavior
-      
+      e.preventDefault();
       const tabId = parseInt(link.dataset.tabId, 10);
       const windowId = parseInt(link.dataset.windowId, 10);
 
-      // Step A: Focus the parent Chrome window containing the target tab
       await chrome.windows.update(windowId, { focused: true });
-      
-      // Step B: Set the target tab as the active choice inside that window
       await chrome.tabs.update(tabId, { active: true });
-
-      // Close our extension popup window smoothly once clicked
       window.close();
+    });
+  });
+
+  // Handler 2: Action button clicks to close individual tabs instantly
+  const closeButtons = document.querySelectorAll('.close-btn');
+  closeButtons.forEach(button => {
+    button.addEventListener('click', async (e) => {
+      e.stopPropagation(); // Prevents triggering the parent row link click behavior
+      
+      const tabId = parseInt(button.dataset.tabId, 10);
+      
+      // Remove the tab natively inside Chrome
+      await chrome.tabs.remove(tabId);
+      
+      // Pull down and erase the corresponding UI row directly
+      const targetedRow = document.getElementById(`row-${tabId}`);
+      if (targetedRow) {
+        targetedRow.remove();
+      }
+
+      // Optional clean reset: If you close the last remaining tab in the popup list, exit out.
+      const remainingRows = document.querySelectorAll('#list-body tr');
+      if (remainingRows.length === 0) {
+        window.close();
+      }
     });
   });
 }
 
-// Fire rendering sequence on load
 document.addEventListener('DOMContentLoaded', renderTabs);
