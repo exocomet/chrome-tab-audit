@@ -17,8 +17,11 @@ async function renderTabs() {
   
   const data = await chrome.storage.local.get("tabTimestamps");
   const timestamps = data.tabTimestamps || {};
+  
+  // Pull current open tabs natively from the Stable API
   const tabs = await chrome.tabs.query({});
 
+  // 1. Map tabs checking the built-in tab.discarded parameter
   const mappedTabs = tabs.map(tab => ({
     id: tab.id,
     windowId: tab.windowId,
@@ -26,10 +29,11 @@ async function renderTabs() {
     url: tab.url || "",
     active: tab.active,
     lastActive: tab.active ? Date.now() : (timestamps[tab.id] || 0),
+    isAsleep: tab.discarded, // TRUE if Chrome has frozen this tab out of RAM
     isDuplicate: false
   }));
 
-  // Track URL occurrences to catch duplicates
+  // 2. Flag Duplicates
   const urlGroups = {};
   mappedTabs.forEach(tab => {
     if (!tab.url) return;
@@ -46,15 +50,19 @@ async function renderTabs() {
     }
   });
 
-  // Global sort: Duplicates first, then oldest active items
+  // 3. Global sort: Prioritize items that are Duplicates AND Awake first!
   mappedTabs.sort((a, b) => {
     if (a.isDuplicate !== b.isDuplicate) {
       return b.isDuplicate - a.isDuplicate;
     }
+    // If both are duplicates, push the Awake ones above the Sleeping ones
+    if (a.isAsleep !== b.isAsleep) {
+      return a.isAsleep - b.isAsleep; 
+    }
     return a.lastActive - b.lastActive;
   });
 
-  // Render out rows with Title, Timestamp, and Close Action structure
+  // 4. Render out the rows with Status Badges
   listBody.innerHTML = mappedTabs.map(tab => `
     <tr id="row-${tab.id}" class="${tab.active ? 'active-row' : ''}">
       <td>
@@ -65,6 +73,13 @@ async function renderTabs() {
           ${tab.isDuplicate ? '<span class="badge-duplicate">Duplicate</span>' : ''}
         </div>
       </td>
+      <td style="text-align: center;">
+        ${tab.active 
+          ? '<span class="status-badge status-awake">Active</span>' 
+          : (tab.isAsleep 
+              ? '<span class="status-badge status-sleep">Sleeping</span>' 
+              : '<span class="status-badge status-awake">Awake</span>')}
+      </td>
       <td class="time-cell">${tab.active ? 'Viewing Now' : formatTimeAgo(tab.lastActive)}</td>
       <td class="action-cell">
         <button class="close-btn" data-tab-id="${tab.id}" title="Close Tab">&times;</button>
@@ -72,42 +87,33 @@ async function renderTabs() {
     </tr>
   `).join('');
 
-  // --- INTERACTION EVENT LISTENERS ---
+  // --- INTERACTION HANDLERS ---
 
-  // Handler 1: Row link clicks to hop between tabs/windows
+  // Row link navigation clicks
   const links = document.querySelectorAll('.tab-link');
   links.forEach(link => {
     link.addEventListener('click', async (e) => {
       e.preventDefault();
       const tabId = parseInt(link.dataset.tabId, 10);
       const windowId = parseInt(link.dataset.windowId, 10);
-
       await chrome.windows.update(windowId, { focused: true });
       await chrome.tabs.update(tabId, { active: true });
       window.close();
     });
   });
 
-  // Handler 2: Action button clicks to close individual tabs instantly
+  // Close button actions
   const closeButtons = document.querySelectorAll('.close-btn');
   closeButtons.forEach(button => {
     button.addEventListener('click', async (e) => {
-      e.stopPropagation(); // Prevents triggering the parent row link click behavior
-      
+      e.stopPropagation();
       const tabId = parseInt(button.dataset.tabId, 10);
-      
-      // Remove the tab natively inside Chrome
       await chrome.tabs.remove(tabId);
       
-      // Pull down and erase the corresponding UI row directly
       const targetedRow = document.getElementById(`row-${tabId}`);
-      if (targetedRow) {
-        targetedRow.remove();
-      }
+      if (targetedRow) targetedRow.remove();
 
-      // Optional clean reset: If you close the last remaining tab in the popup list, exit out.
-      const remainingRows = document.querySelectorAll('#list-body tr');
-      if (remainingRows.length === 0) {
+      if (document.querySelectorAll('#list-body tr').length === 0) {
         window.close();
       }
     });
