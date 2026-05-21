@@ -22,23 +22,63 @@ async function renderTabs() {
   // Pull current open tabs
   const tabs = await chrome.tabs.query({});
 
-  // Map tabs with data
+  // 1. First, map tabs with their basic information and timestamps
   const mappedTabs = tabs.map(tab => ({
+    id: tab.id,
     title: tab.title || "New Tab",
+    url: tab.url || "",
     active: tab.active,
-    lastActive: tab.active ? Date.now() : (timestamps[tab.id] || null)
+    lastActive: tab.active ? Date.now() : (timestamps[tab.id] || 0),
+    isDuplicate: false // Default flag
   }));
 
-  // Sort: Oldest activity appears at the very top
-  mappedTabs.sort((a, b) => (a.lastActive || 0) - (b.lastActive || 0));
+  // 2. Track URL occurrences to catch duplicates
+  // We want to keep the single *most recently active* tab clean, and flag the rest.
+  const urlGroups = {};
+  
+  mappedTabs.forEach(tab => {
+    if (!tab.url) return; // Skip empty/system tabs
+    if (!urlGroups[tab.url]) {
+      urlGroups[tab.url] = [];
+    }
+    urlGroups[tab.url].push(tab);
+  });
 
+  // Loop through our URL groups to flag duplicates
+  Object.values(urlGroups).forEach(group => {
+    if (group.length > 1) {
+      // Sort this specific group so the most recently used tab is index 0
+      group.sort((a, b) => b.lastActive - a.lastActive);
+      
+      // Keep index 0 clean; flag everything from index 1 onwards as a duplicate
+      for (let i = 1; i < group.length; i++) {
+        group[i].isDuplicate = true;
+      }
+    }
+  });
+
+  // 3. Global sort for the final UI list: Oldest active tabs (and duplicates) rise to the top
+  mappedTabs.sort((a, b) => {
+    // Prioritize showing duplicates at the top, then sort by oldest timestamp
+    if (a.isDuplicate !== b.isDuplicate) {
+      return b.isDuplicate - a.isDuplicate;
+    }
+    return a.lastActive - b.lastActive;
+  });
+
+  // 4. Render out rows to the table layout
   listBody.innerHTML = mappedTabs.map(tab => `
     <tr class="${tab.active ? 'active-row' : ''}">
-      <td class="title-cell">${tab.title}</td>
+      <td>
+        <div class="title-container">
+          <span class="title-cell" title="${tab.title}">${tab.title}</span>
+          ${tab.isDuplicate ? '<span class="badge-duplicate">Duplicate</span>' : ''}
+        </div>
+      </td>
       <td class="time-cell">${tab.active ? 'Viewing Now' : formatTimeAgo(tab.lastActive)}</td>
     </tr>
   `).join('');
 }
 
-// Fire the rendering sequence once the window finishes loading
+// Fire rendering sequence on load
 document.addEventListener('DOMContentLoaded', renderTabs);
