@@ -11,16 +11,12 @@ function formatTimeAgo(ms) {
   return `${hours}h ${minutes % 60}m ago`;
 }
 
-// Extracts a clean, readable domain string or handles local browser tabs
 function getDisplayDomain(urlString) {
   if (!urlString) return "";
   try {
     const url = new URL(urlString);
-    // Handle internal browser system frameworks
     if (url.protocol === 'chrome:') return 'chrome://';
     if (url.protocol === 'edge:') return 'edge://';
-    
-    // Strip standard "www." out to save horizontal layout width
     return url.hostname.replace(/^www\./, '');
   } catch (e) {
     return "";
@@ -29,28 +25,39 @@ function getDisplayDomain(urlString) {
 
 async function renderTabs() {
   const listBody = document.getElementById('list-body');
-  if (!listBody) return;
+  const toggleCheckbox = document.getElementById('toggle-domains');
+  if (!listBody || !toggleCheckbox) return;
   
-  const data = await chrome.storage.local.get("tabTimestamps");
+  // 1. Load active data along with saved domain view configuration state
+  const data = await chrome.storage.local.get(["tabTimestamps", "showDomainsSetting"]);
   const timestamps = data.tabTimestamps || {};
   
-  // Pull current open tabs
+  // Set checkbox to match saved setting (default to true if never set)
+  const showDomains = data.showDomainsSetting !== false;
+  toggleCheckbox.checked = showDomains;
+  
+  if (!showDomains) {
+    document.body.classList.add('hide-domains');
+  } else {
+    document.body.classList.remove('hide-domains');
+  }
+
   const tabs = await chrome.tabs.query({});
 
-  // 1. Map tabs (preserving your preferred multi-window active selection logic)
+  // 2. Map structural components (Preserving multi-window active flags)
   const mappedTabs = tabs.map(tab => ({
     id: tab.id,
     windowId: tab.windowId,
     title: tab.title || "New Tab",
     url: tab.url || "",
-    displayDomain: getDisplayDomain(tab.url), // Extracted subdomain indicator
+    displayDomain: getDisplayDomain(tab.url),
     active: tab.active, 
     lastActive: tab.active ? Date.now() : (timestamps[tab.id] || 0),
     isAsleep: tab.discarded,
     isDuplicate: false
   }));
 
-  // 2. Flag Duplicates
+  // 3. Flag Duplicates
   const urlGroups = {};
   mappedTabs.forEach(tab => {
     if (!tab.url) return;
@@ -67,7 +74,7 @@ async function renderTabs() {
     }
   });
 
-  // 3. Global sort: Prioritize items that are Duplicates AND Awake first
+  // 4. Global sort: Prioritize items that are Duplicates AND Awake first
   mappedTabs.sort((a, b) => {
     if (a.isDuplicate !== b.isDuplicate) {
       return b.isDuplicate - a.isDuplicate;
@@ -78,7 +85,7 @@ async function renderTabs() {
     return b.lastActive - a.lastActive;
   });
 
-  // 4. Render rows containing our secondary text-stack container
+  // 5. Generate row string structures
   listBody.innerHTML = mappedTabs.map(tab => `
     <tr id="row-${tab.id}" class="${tab.active ? 'active-row' : ''}">
       <td>
@@ -106,8 +113,20 @@ async function renderTabs() {
     </tr>
   `).join('');
 
-  // --- INTERACTION HANDLERS ---
+  // --- ACTIONS & INTERACTION HANDLERS ---
 
+  // Handle live toggle checkbox clicks
+  toggleCheckbox.addEventListener('change', async () => {
+    const isChecked = toggleCheckbox.checked;
+    await chrome.storage.local.set({ showDomainsSetting: isChecked });
+    if (isChecked) {
+      document.body.classList.remove('hide-domains');
+    } else {
+      document.body.classList.add('hide-domains');
+    }
+  });
+
+  // Jump tab click connections
   const links = document.querySelectorAll('.tab-link');
   links.forEach(link => {
     link.addEventListener('click', async (e) => {
@@ -120,6 +139,7 @@ async function renderTabs() {
     });
   });
 
+  // Hot close click connection rows
   const closeButtons = document.querySelectorAll('.close-btn');
   closeButtons.forEach(button => {
     button.addEventListener('click', async (e) => {
